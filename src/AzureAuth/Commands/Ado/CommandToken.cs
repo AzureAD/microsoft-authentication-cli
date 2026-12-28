@@ -103,7 +103,8 @@ For use by short-lived processes. More info at https://aka.ms/AzureAuth")]
                 else
                 {
                     logger.LogDebug($"Using PAT from env var {pat.EnvVarSource}");
-                    logger.LogInformation(FormatToken(pat.Value, this.Output, Authorization.Basic));
+                    // Do not use logger to avoid printing tokens into log files.
+                    Console.WriteLine(FormatToken(pat.Value, this.Output, Authorization.Basic));
                     return 0;
                 }
             }
