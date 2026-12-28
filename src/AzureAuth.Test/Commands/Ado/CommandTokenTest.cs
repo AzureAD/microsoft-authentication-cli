@@ -5,9 +5,11 @@ namespace AzureAuth.Test.Commands.Ado
 {
     using System;
     using System.Collections.Generic;
+    using System.IO;
 
     using FluentAssertions;
     using AzureAuth.Test;
+    using McMaster.Extensions.CommandLineUtils;
     using Microsoft.Authentication.AzureAuth;
     using Microsoft.Authentication.AzureAuth.Commands.Ado;
     using Microsoft.Authentication.MSALWrapper;
@@ -73,6 +75,49 @@ namespace AzureAuth.Test.Commands.Ado
         public void FormatToken_Bearer(string input, CommandToken.OutputMode mode, string expected)
         {
             CommandToken.FormatToken(input, mode, Microsoft.Authentication.AzureAuth.Ado.Authorization.Bearer).Should().Be(expected);
+        }
+
+        [TestCase("AZUREAUTH_ADO_PAT", "token", "test-pat")]
+        [TestCase("AZUREAUTH_ADO_PAT", "header", "Authorization: Basic OnRlc3QtcGF0")]
+        [TestCase("AZUREAUTH_ADO_PAT", "headervalue", "Basic OnRlc3QtcGF0")]
+        [TestCase("SYSTEM_ACCESSTOKEN", "token", "test-pat")]
+        [TestCase("SYSTEM_ACCESSTOKEN", "header", "Authorization: Basic OnRlc3QtcGF0")]
+        [TestCase("SYSTEM_ACCESSTOKEN", "headervalue", "Basic OnRlc3QtcGF0")]
+        [NonParallelizable]
+        public void OnExecute_EnvironmentToken_WritesOnlyToStdout(string envVar, string output, string expected)
+        {
+            this.mockEnv.Setup(e => e.Get(envVar)).Returns("test-pat");
+            this.mockEnv.Setup(e => e.Get(EnvVars.TfBuild)).Returns("True");
+
+            using var app = new CommandLineApplication<CommandToken>();
+            app.Conventions.UseDefaultConventions();
+            app.Parse(new[] { "--output", output });
+
+            using var stdout = new StringWriter();
+            var originalOut = Console.Out;
+            int result;
+            try
+            {
+                Console.SetOut(stdout);
+                result = app.Model.OnExecute(
+                    this.serviceProvider.GetService<ILogger<CommandToken>>(),
+                    this.mockEnv.Object,
+                    this.mockTelemetry.Object,
+                    this.mockPublicClientAuth.Object,
+                    this.eventData);
+            }
+            finally
+            {
+                Console.SetOut(originalOut);
+            }
+
+            result.Should().Be(0);
+            stdout.ToString().Should().Be(expected + Environment.NewLine);
+            this.logTarget.Logs.Should().Contain(l => l.Contains(envVar));
+            this.logTarget.Logs.Should().NotContain(l => l.Contains("test-pat") || l.Contains("OnRlc3QtcGF0"));
+            this.mockPublicClientAuth.Verify(
+                p => p.Token(It.IsAny<AuthParameters>(), It.IsAny<IEnumerable<AuthMode>>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<TimeSpan>(), It.IsAny<EventData>()),
+                Times.Never);
         }
 
         [Test]
